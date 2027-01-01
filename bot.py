@@ -7,15 +7,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from telegram import Update
 from telegram.ext import (
-    Application,
-    CommandHandler,
-    MessageHandler,
-    filters,
-    ContextTypes,
+    Application, CommandHandler, MessageHandler, filters, ContextTypes,
 )
 
 TOKEN = os.environ["TOKEN"]
-
 THRESHOLD_HOURS = 4
 PING_COOLDOWN_HOURS = 12
 CHECK_INTERVAL = 1800
@@ -23,7 +18,6 @@ QUIET_START_HOUR = 0
 QUIET_END_HOUR = 10
 PICK_MIN = 3
 PICK_MAX = 5
-
 MSK = timezone(timedelta(hours=3))
 
 QUESTIONS = [
@@ -45,16 +39,13 @@ _last_question: str | None = None
 
 
 def in_quiet_hours() -> bool:
-    now_msk = datetime.now(MSK)
-    return QUIET_START_HOUR <= now_msk.hour < QUIET_END_HOUR
+    return QUIET_START_HOUR <= datetime.now(MSK).hour < QUIET_END_HOUR
 
 
 def pick_question() -> str:
     global _last_question
-    if len(QUESTIONS) == 1:
-        return QUESTIONS[0]
     q = random.choice(QUESTIONS)
-    while q == _last_question:
+    while q == _last_question and len(QUESTIONS) > 1:
         q = random.choice(QUESTIONS)
     _last_question = q
     return q
@@ -63,8 +54,7 @@ def pick_question() -> str:
 def pick_targets(dead: list) -> list:
     if len(dead) <= PICK_MAX:
         return dead
-    k = random.randint(PICK_MIN, PICK_MAX)
-    return random.sample(dead, k)
+    return random.sample(dead, random.randint(PICK_MIN, PICK_MAX))
 
 
 def escape_html(text: str) -> str:
@@ -77,15 +67,12 @@ def mention(uid: int, info: dict) -> str:
     return f'<a href="tg://user?id={uid}">{escape_html(info["name"])}</a>'
 
 
-def ensure_job(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+def ensure_job(context, chat_id: int) -> None:
     if context.job_queue.get_jobs_by_name(f"inactive_{chat_id}"):
         return
     context.job_queue.run_repeating(
-        check_inactive,
-        interval=CHECK_INTERVAL,
-        first=60,
-        data=chat_id,
-        name=f"inactive_{chat_id}",
+        check_inactive, interval=CHECK_INTERVAL, first=60,
+        data=chat_id, name=f"inactive_{chat_id}",
     )
 
 
@@ -104,9 +91,7 @@ def record_user(chat_id: int, user) -> None:
 async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     chat = update.effective_chat
-    if not u or u.is_bot or not chat:
-        return
-    if chat.type not in ("group", "supergroup"):
+    if not u or u.is_bot or not chat or chat.type not in ("group", "supergroup"):
         return
     record_user(chat.id, u)
     ensure_job(context, chat.id)
@@ -117,9 +102,8 @@ async def on_new_members(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not chat or chat.type not in ("group", "supergroup"):
         return
     for member in update.message.new_chat_members:
-        if member.is_bot:
-            continue
-        record_user(chat.id, member)
+        if not member.is_bot:
+            record_user(chat.id, member)
     ensure_job(context, chat.id)
 
 
@@ -128,10 +112,9 @@ async def on_left_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not chat or chat.type not in ("group", "supergroup"):
         return
     member = update.message.left_chat_member
-    if not member:
-        return
-    chat_users.get(chat.id, set()).discard(member.id)
-    users.pop((chat.id, member.id), None)
+    if member:
+        chat_users.get(chat.id, set()).discard(member.id)
+        users.pop((chat.id, member.id), None)
 
 
 async def on_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -147,12 +130,10 @@ async def on_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def check_inactive(context: ContextTypes.DEFAULT_TYPE):
     if in_quiet_hours():
         return
-
     chat_id = context.job.data
     uids = chat_users.get(chat_id)
     if not uids:
         return
-
     now = time.time()
     dead = []
     for uid in uids:
@@ -164,38 +145,29 @@ async def check_inactive(context: ContextTypes.DEFAULT_TYPE):
         if now - info.get("last_pinged", 0) < PING_COOLDOWN_HOURS * 3600:
             continue
         dead.append((uid, info))
-
     if not dead:
         return
-
     targets = pick_targets(dead)
-    question = pick_question()
-
-    text = (
-        f"{escape_html(question)}\n\n"
-        + " ".join(mention(uid, info) for uid, info in targets)
+    text = f"{escape_html(pick_question())}\n\n" + " ".join(
+        mention(uid, info) for uid, info in targets
     )
     try:
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text=text,
-            parse_mode="HTML",
-        )
+        await context.bot.send_message(chat_id=chat_id, text=text, parse_mode="HTML")
         for _, info in targets:
             info["last_pinged"] = now
     except Exception as e:
-        print(f"send_message failed for chat {chat_id}: {e}")
+        print(f"send_message failed: {e}", flush=True)
 
 
 def _run_http():
-    class _H(BaseHTTPRequestHandler):
+    class H(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"ok")
         def log_message(self, *a):
             pass
-    HTTPServer(("0.0.0.0", 8080), _H).serve_forever()
+    HTTPServer(("0.0.0.0", 8080), H).serve_forever()
 
 
 def main():
