@@ -133,6 +133,7 @@ async def on_left_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def on_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    print("ON_START RECEIVED", flush=True)
     chat = update.effective_chat
     if not chat:
         return
