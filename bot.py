@@ -13,7 +13,7 @@ from telegram.ext import (
 )
 
 TOKEN = os.environ["TOKEN"]
-print("BOT STARTING OK", flush=True)
+
 THRESHOLD_HOURS = 4
 PING_COOLDOWN_HOURS = 12
 CHECK_INTERVAL = 1800
@@ -186,6 +186,7 @@ async def check_inactive(context: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
+    print("BOT STARTING OK", flush=True)
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", on_start))
