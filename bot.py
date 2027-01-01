@@ -1,7 +1,9 @@
 import os
 import random
 import time
+import threading
 from datetime import datetime, timezone, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from telegram import Update
 from telegram.ext import (
@@ -185,15 +187,25 @@ async def check_inactive(context: ContextTypes.DEFAULT_TYPE):
         print(f"send_message failed for chat {chat_id}: {e}")
 
 
+def _run_http():
+    class _H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+        def log_message(self, *a):
+            pass
+    HTTPServer(("0.0.0.0", 8080), _H).serve_forever()
+
+
 def main():
     print("BOT STARTING OK", flush=True)
+    threading.Thread(target=_run_http, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
-
     app.add_handler(CommandHandler("start", on_start))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_members))
     app.add_handler(MessageHandler(filters.StatusUpdate.LEFT_CHAT_MEMBER, on_left_member))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_message))
-
     app.run_polling()
 
 
